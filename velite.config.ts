@@ -66,6 +66,30 @@ const posts = defineCollection({
     }),
 });
 
+// Months, not days: "2025-05".
+const month = () => s.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Expected YYYY-MM");
+
+const work = defineCollection({
+  name: "Work",
+  pattern: "work/**/*.mdx",
+  schema: s
+    .object({
+      role: s.string().max(120),
+      company: s.string().max(120),
+      logo: s.image().optional(), // square-ish mark, shown on the trail
+      logoFill: s.boolean().default(false), // logo brings its own margin (or background): fill the whole marker
+      slug: s.path(),
+      type: s.string(), // Full-time, Internship, ...
+      location: s.string().optional(),
+      start: month(),
+      end: month().optional(), // leave out for a current role
+      description: s.string().max(280),
+      draft: s.boolean().default(false),
+      body: s.mdx(),
+    })
+    .transform((data) => ({ ...data, slug: fileSlug(data.slug) })),
+});
+
 // Singleton: who you are. Frontmatter = structured facts, body = the long-form bio.
 const profile = defineCollection({
   name: "Profile",
@@ -93,7 +117,7 @@ export default defineConfig({
     name: "[name]-[hash:6].[ext]",
     clean: true,
   },
-  collections: { projects, posts, profile },
+  collections: { projects, posts, work, profile },
   mdx: {
     rehypePlugins: [[rehypePrettyCode, { theme: "github-dark-dimmed", keepBackground: false }]],
   },

@@ -333,6 +333,21 @@ export function CardFace({
 
   if (card.kind === "contact") return <BusinessCard card={card} />;
 
+  if (card.kind === "work") {
+    return (
+      <div className={`${base} flex flex-col px-4 pb-4 pt-10 sm:px-6 sm:pb-5 sm:pt-12`}>
+        <Index style={style} rank={rank} />
+        <p className="font-display text-lg leading-tight sm:text-[26px]">{card.role}</p>
+        <p className="mt-1 line-clamp-1 text-xs font-semibold leading-snug sm:mt-1.5 sm:line-clamp-2 sm:text-sm">{card.company}</p>
+        <p className="mt-1 font-mono text-[10px] text-ink/60 sm:text-xs">{card.dates}</p>
+        <p className="mt-2 line-clamp-3 text-xs leading-snug text-ink/70 sm:mt-3 sm:line-clamp-5 sm:text-sm">
+          {card.description}
+        </p>
+        <p className="mt-auto truncate pt-1 font-mono text-[10px] text-ink/60 sm:text-xs">{card.meta}</p>
+      </div>
+    );
+  }
+
   if (card.kind === "project") {
     return (
       <div className={`${base} flex flex-col px-4 pb-4 pt-10 sm:px-6 sm:pb-5 sm:pt-12`}>

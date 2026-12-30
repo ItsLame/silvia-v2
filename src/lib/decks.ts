@@ -1,5 +1,5 @@
 import type { CardData, DeckData } from "@/components/table/types";
-import { getProfile, getProjects } from "./content";
+import { getProfile, getProjects, getWork } from "./content";
 import { GAMES } from "./games";
 
 const placeholders = (deck: string, label: string, count: number): CardData[] =>
@@ -9,12 +9,32 @@ const placeholders = (deck: string, label: string, count: number): CardData[] =>
     title: `${label} ${i + 1}`,
   }));
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "2025-05" → "May 2025"
+const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
+
 // Order here is the order decks sit on the table.
 export function getDecks(): DeckData[] {
   const profile = getProfile();
   return [
     { id: "about", label: "About", cards: placeholders("about", "About", 3) },
-    { id: "work", label: "Work", cards: placeholders("work", "Work", 3) },
+    {
+      id: "work",
+      label: "Work",
+      cards: getWork().map((w) => ({
+        kind: "work",
+        id: `work-${w.slug}`,
+        role: w.role,
+        company: w.company,
+        dates: `${monthLabel(w.start)} – ${w.end ? monthLabel(w.end) : "Present"}`,
+        description: w.description,
+        meta: [w.type, w.location].filter(Boolean).join(" · "),
+        start: monthLabel(w.start),
+        current: !w.end,
+        logo: w.logo && { src: w.logo.src, width: w.logo.width, height: w.logo.height },
+        logoFill: w.logoFill,
+      })),
+    },
     {
       id: "projects",
       label: "Projects",
