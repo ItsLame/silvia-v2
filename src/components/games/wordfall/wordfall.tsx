@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { type Channel, GameAudio, readMuted, subscribeMuted } from "./audio";
-import { AuthForm, Modal, type Player, usePlayer } from "../../account";
+import { AuthForm, type Guest, Modal, type Player, auth, useAccount } from "../../account";
 import { Leaderboard, type Standing, scores } from "../leaderboard";
 import { Help } from "./help";
 import { WordfallLogo } from "./logo";
@@ -93,10 +93,17 @@ const snapshot = (e: Engine): Snap => ({
 type Result = { score: number; level: number; words: number; accuracy: number; wpm: number; bestStreak: number };
 type PostState =
   | { kind: "idle" }
-  | { kind: "signedOut" }
+  /** expired: they have an account, but its session ended on the server. */
+  | { kind: "signedOut"; expired: boolean; score: number; error?: string }
   | { kind: "posting" }
-  | { kind: "posted"; week: Standing; all: Standing }
+  | { kind: "posted"; score: number; week: Standing; all: Standing }
   | { kind: "error"; message: string };
+/** A finished game, with what's needed to post it. */
+type Finished = { final: Record<string, number> & { score: number }; run: Promise<string | null> | null; startedAt: number; expired?: boolean };
+// The server takes a score for 3 hours after its game starts (see the scores route).
+const POSTABLE_MS = 3 * 60 * 60 * 1000;
+// Enter also submits words, so for a moment after a game ends it can't start the next one.
+const RESTART_LOCK_MS = 1000;
 type Best = { score: number; level: number; wpm: number };
 const BEST_KEY = "wordfall:best";
 function recordBest(r: Result): { best: Best; isNew: boolean } {
@@ -152,7 +159,7 @@ export function Wordfall() {
     setHelpOpenState(open);
   }, []);
   // Leaderboard: who's signed in, this game's ticket, and posting the final score.
-  const [player, setPlayerState] = usePlayer();
+  const { player, setPlayer: setPlayerState, guest, setGuest } = useAccount();
   const playerRef = useRef<Player | null | undefined>(undefined);
   const setPlayer = useCallback(
     (p: Player | null) => {
@@ -165,7 +172,10 @@ export function Wordfall() {
     playerRef.current = player;
   }, [player]);
   const runRef = useRef<Promise<string | null> | null>(null);
-  const finalRef = useRef<Record<string, number> | null>(null);
+  const startedAtRef = useRef(0);
+  const overAtRef = useRef(0);
+  // The best game played signed out. It outlives a restart, so signing in can still post it.
+  const unpostedRef = useRef<Finished | null>(null);
   const [post, setPost] = useState<PostState>({ kind: "idle" });
   const [modal, setModalState] = useState<null | "leaderboard" | "auth">(null);
   const modalRef = useRef(false);
@@ -174,20 +184,64 @@ export function Wordfall() {
     setModalState(m);
   }, []);
 
-  const postScore = useCallback(async () => {
-    const final = finalRef.current;
-    const runId = await runRef.current;
-    if (!final || !runId) return setPost({ kind: "error", message: "This game can't be posted. Try the next one." });
-    setPost({ kind: "posting" });
-    const r = await scores.postScore("wordfall", { ...final, runId });
-    if (!r.ok && r.status === 401) {
-      // Signed out on the server since the page loaded: offer to sign in again.
-      setPlayer(null);
-      return setPost({ kind: "signedOut" });
-    }
-    if (!r.ok) return setPost({ kind: "error", message: r.error });
-    setPost({ kind: "posted", week: r.data.week, all: r.data.all });
-  }, [setPlayer]);
+  const postScore = useCallback(
+    async (game: Finished, asGuest = false) => {
+      unpostedRef.current = null;
+      setPost({ kind: "posting" });
+      const runId = await game.run;
+      if (!runId) return setPost({ kind: "error", message: "This game can't be posted. Try the next one." });
+      const { score } = game.final;
+      const r = await scores.postScore("wordfall", { ...game.final, runId, asGuest });
+      if (!r.ok && asGuest && (r.status === 401 || r.status === 429)) {
+        // The guest cookie is gone (pick a name again), or there were too many guest posts.
+        unpostedRef.current = game;
+        if (r.status === 401) setGuest(null);
+        const error = r.status === 401 ? "Pick a name again to post this." : r.error;
+        return setPost({ kind: "signedOut", expired: false, score, error });
+      }
+      if (!r.ok && r.status === 401) {
+        // Signed out on the server since the page loaded: offer to sign in again.
+        unpostedRef.current = { ...game, expired: true };
+        setPlayer(null);
+        return setPost({ kind: "signedOut", expired: true, score });
+      }
+      if (!r.ok) return setPost({ kind: "error", message: r.error });
+      setPost({ kind: "posted", score, week: r.data.week, all: r.data.all });
+    },
+    [setPlayer, setGuest],
+  );
+
+  // Posts the waiting game without an account, under a new guest name if one is given.
+  // Returns what's wrong with the name, if anything.
+  const postAsGuest = useCallback(
+    async (name?: string) => {
+      if (name !== undefined) {
+        const r = await auth.startGuest(name);
+        if (!r.ok) return r.error;
+        setGuest(r.data.guest);
+      }
+      if (unpostedRef.current) void postScore(unpostedRef.current, true);
+      return null;
+    },
+    [setGuest, postScore],
+  );
+  const guestPost: GuestPost = {
+    guest,
+    onPost: postAsGuest,
+    onForget: async () => {
+      const r = await auth.endGuest();
+      if (r.ok) setGuest(null);
+    },
+  };
+
+  // Signing in, from either dialog, posts the game that was waiting for it.
+  const onPlayer = useCallback(
+    (p: Player | null) => {
+      setPlayer(p);
+      if (p && unpostedRef.current) void postScore(unpostedRef.current);
+    },
+    [setPlayer, postScore],
+  );
 
   const sfxMuted = useMuted("sfx");
   const musicMuted = useMuted("music");
@@ -252,16 +306,26 @@ export function Wordfall() {
             setResult({ result: r, ...recordBest(r) });
             setTyped("");
             setPhase("over");
-            finalRef.current = {
-              score: r.score,
-              level: r.level,
-              words: r.words,
-              wpm: Math.min(300, r.wpm),
-              accuracy: r.accuracy,
-              durationMs: Math.round(e.playTime * 1000),
+            overAtRef.current = performance.now();
+            const game: Finished = {
+              final: {
+                score: r.score,
+                level: r.level,
+                words: r.words,
+                wpm: Math.min(300, r.wpm),
+                accuracy: r.accuracy,
+                durationMs: Math.round(e.playTime * 1000),
+              },
+              run: runRef.current,
+              startedAt: startedAtRef.current,
             };
-            if (playerRef.current) void postScore();
-            else setPost({ kind: "signedOut" });
+            if (playerRef.current) void postScore(game);
+            else {
+              const kept = unpostedRef.current;
+              const best = kept && kept.final.score > r.score ? kept : { ...game, expired: kept?.expired };
+              unpostedRef.current = best;
+              setPost({ kind: "signedOut", expired: !!best.expired, score: best.final.score });
+            }
             break;
           }
         }
@@ -285,8 +349,11 @@ export function Wordfall() {
     setSnap(snapshot(e));
     setResult(null);
     setTyped("");
-    setPost({ kind: "idle" });
-    finalRef.current = null;
+    // A signed out score stays on offer (on the pause and game over screens) until it's too old.
+    if (unpostedRef.current && Date.now() - unpostedRef.current.startedAt > POSTABLE_MS) unpostedRef.current = null;
+    const kept = unpostedRef.current;
+    setPost(kept ? { kind: "signedOut", expired: !!kept.expired, score: kept.final.score } : { kind: "idle" });
+    startedAtRef.current = Date.now();
     // The server's ticket for this game; it bounds what the final score can be.
     runRef.current = scores.startRun("wordfall").then((r) => (r.ok ? r.data.runId : null));
     setPhase("playing");
@@ -307,6 +374,7 @@ export function Wordfall() {
     const a = audio();
     a.unlock();
     a.startMusic();
+    setPost((p) => (p.kind === "posted" || p.kind === "error" ? { kind: "idle" } : p)); // seen it
     setPhase("playing");
     inputRef.current?.focus();
   }, [setPhase]);
@@ -352,6 +420,7 @@ export function Wordfall() {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (helpOpenRef.current || modalRef.current) return; // a dialog has the keyboard (Esc closes it)
+      if (ev.target instanceof HTMLInputElement && ev.target !== inputRef.current) return; // typing a guest name
       if (ev.key === "?") {
         ev.preventDefault();
         openHelp();
@@ -364,6 +433,7 @@ export function Wordfall() {
       if (p === "title" || p === "over") {
         if (ev.key === "Enter" && !onButton) {
           ev.preventDefault();
+          if (p === "over" && (ev.repeat || performance.now() - overAtRef.current < RESTART_LOCK_MS)) return;
           start();
         }
         return;
@@ -680,6 +750,7 @@ export function Wordfall() {
           {phase === "paused" && (
             <Overlay>
               <p className="font-display text-5xl">Paused</p>
+              <PostStatus post={post} guestPost={guestPost} onSignIn={() => setModal("auth")} />
               <StartButton onClick={resume}>Resume</StartButton>
               <button
                 type="button"
@@ -702,6 +773,7 @@ export function Wordfall() {
             <GameOver
               {...result}
               post={post}
+              guestPost={guestPost}
               onAgain={start}
               onLeaderboard={() => setModal("leaderboard")}
               onSignIn={() => setModal("auth")}
@@ -713,17 +785,19 @@ export function Wordfall() {
 
       <Help open={helpOpen} onClose={() => setHelpOpen(false)} />
       <Modal open={modal === "leaderboard"} onClose={() => setModal(null)} title="Leaderboard">
-        {modal === "leaderboard" && <Leaderboard game="wordfall" player={player} onPlayer={setPlayer} />}
+        {modal === "leaderboard" && <Leaderboard game="wordfall" player={player} onPlayer={onPlayer} guest={guest} onGuest={setGuest} />}
       </Modal>
       <Modal open={modal === "auth"} onClose={() => setModal(null)} title="Post your score" width={420}>
         {modal === "auth" && (
           <AuthForm
+            initialMode={post.kind === "signedOut" && post.expired ? "login" : "signup"}
+            guest={guest}
+            onGuest={setGuest}
             onDone={(p) => {
-              setPlayer(p);
+              onPlayer(p);
               setModal(null);
-              void postScore();
             }}
-            intro={<p className="mb-4 text-ivory/70">Sign in, or pick a name, to put this game on the leaderboard.</p>}
+            intro={<p className="mb-4 text-ivory/70">Pick a name, or sign in, to put your score on the leaderboard.</p>}
           />
         )}
       </Modal>
@@ -925,18 +999,20 @@ function NoRoom({ room }: { room: Extract<Room, { ok: false }> }) {
 
 function Overlay({ children }: { children: ReactNode }) {
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-felt-deep/75 px-6 py-4 text-center backdrop-blur-[3px]">
-      {children}
+    <div className="absolute inset-0 z-10 flex flex-col overflow-y-auto bg-felt-deep/75 px-6 text-center backdrop-blur-[3px]">
+      {/* Auto margins centre it, and unlike justify-center let a short screen scroll to the top. */}
+      <div className="m-auto flex w-full flex-col items-center py-4">{children}</div>
     </div>
   );
 }
 
-function StartButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+function StartButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="mt-6 cursor-pointer rounded-full bg-ivory px-6 py-2.5 font-medium text-ink transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlight"
+      disabled={disabled}
+      className="mt-6 cursor-pointer rounded-full bg-ivory px-6 py-2.5 font-medium text-ink transition duration-300 enabled:hover:scale-105 disabled:cursor-default disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlight"
     >
       {children}
     </button>
@@ -959,30 +1035,119 @@ function TextButton({ onClick, children }: { onClick: () => void; children: Reac
   );
 }
 
-function PostStatus({ post, score, onSignIn }: { post: PostState; score: number; onSignIn: () => void }) {
+/** Posting without an account: this browser's guest name, if it has one, and what to do with it. */
+type GuestPost = {
+  guest: Guest | null;
+  onPost: (name?: string) => Promise<string | null>;
+  onForget: () => void;
+};
+
+/** Post as a guest (picking a name the first time), or sign up instead. */
+function GuestOffer({
+  guest,
+  onPost,
+  onForget,
+  what,
+  problem,
+  onSignIn,
+}: GuestPost & { what: string; problem?: string; onSignIn: () => void }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const button =
+    "shrink-0 cursor-pointer rounded-full border border-ivory/30 px-4 py-1.5 text-sm text-ivory transition-colors hover:border-highlight hover:text-highlight disabled:cursor-wait disabled:opacity-60";
+  const message = error ?? problem;
+  return (
+    <div className="mt-3 flex flex-col items-center gap-2 text-sm">
+      {guest ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <button type="button" onClick={() => void onPost()} className={button}>
+            Post {what} as <span className="font-mono">{guest.name}</span>
+          </button>
+          <span className="flex gap-4">
+            <TextButton onClick={onForget}>Not you?</TextButton>
+            <TextButton onClick={onSignIn}>Sign up</TextButton>
+          </span>
+        </div>
+      ) : (
+        <form
+          className="flex flex-wrap items-center justify-center gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            setBusy(true);
+            setError(null);
+            setError(await onPost(name));
+            setBusy(false);
+          }}
+        >
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Guest name"
+            placeholder="your name"
+            autoComplete="nickname"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            minLength={3}
+            maxLength={16}
+            required
+            className="w-40 rounded-full border border-ivory/20 bg-ivory/[0.06] px-4 py-1.5 font-mono text-base lowercase text-ivory outline-none placeholder:text-ivory/30 focus:border-highlight/70 sm:text-sm"
+          />
+          <button type="submit" disabled={busy} className={button}>
+            Post {what === "this score" ? "" : `${what} `}as guest
+          </button>
+          <TextButton onClick={onSignIn}>or sign up</TextButton>
+        </form>
+      )}
+      {message && (
+        <p role="alert" className="text-red-300">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** `score` is the game on screen, if there is one; the post may be for an earlier game. */
+function PostStatus({
+  post,
+  score,
+  guestPost,
+  onSignIn,
+}: {
+  post: PostState;
+  score?: number;
+  guestPost: GuestPost;
+  onSignIn: () => void;
+}) {
   const line = "mt-3 text-sm";
   switch (post.kind) {
     case "idle":
       return null;
-    case "signedOut":
+    case "signedOut": {
+      const what = post.score === score ? "this score" : `your ${post.score.toLocaleString()} score`;
+      if (!post.expired) return <GuestOffer {...guestPost} what={what} problem={post.error} onSignIn={onSignIn} />;
       return (
         <button
           type="button"
           onClick={onSignIn}
           className="mt-3 cursor-pointer rounded-full border border-ivory/30 px-4 py-1.5 text-sm text-ivory transition-colors hover:border-highlight hover:text-highlight"
         >
-          Sign in to post this score
+          Sign in to post {what}
         </button>
       );
+    }
     case "posting":
       return <p className={`${line} text-ivory/60`}>Posting to the leaderboard…</p>;
     case "error":
       return <p className={`${line} text-red-300`}>{post.message}</p>;
     case "posted": {
       const place = (s: Standing, label: string) =>
-        s ? (s.score === score ? `#${s.rank} ${label}` : `best ${label} still #${s.rank}`) : null;
+        s ? (s.score === post.score ? `#${s.rank} ${label}` : `best ${label} still #${s.rank}`) : null;
       const parts = [place(post.week, "this week"), place(post.all, "all time")].filter(Boolean);
-      return <p className={`${line} text-highlight`}>Posted · {parts.join(" · ")}</p>;
+      return <p className={`${line} text-highlight`}>Posted{post.score !== score && ` ${post.score.toLocaleString()}`} · {parts.join(" · ")}</p>;
     }
   }
 }
@@ -992,6 +1157,7 @@ function GameOver({
   best,
   isNew,
   post,
+  guestPost,
   onAgain,
   onLeaderboard,
   onSignIn,
@@ -1000,10 +1166,16 @@ function GameOver({
   best: Best;
   isNew: boolean;
   post: PostState;
+  guestPost: GuestPost;
   onAgain: () => void;
   onLeaderboard: () => void;
   onSignIn: () => void;
 }) {
+  const [locked, setLocked] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setLocked(false), RESTART_LOCK_MS);
+    return () => clearTimeout(t);
+  }, []);
   const rank = rankFor(result.score);
   const stats: [string, string][] = [
     ["Level", String(result.level)],
@@ -1038,8 +1210,13 @@ function GameOver({
       {rank.next && (
         <p className="mt-3 text-xs text-ivory/50">{(rank.next - result.score).toLocaleString()} more for the next rank</p>
       )}
-      <PostStatus post={post} score={result.score} onSignIn={onSignIn} />
-      <StartButton onClick={onAgain}>Deal again</StartButton>
+      <PostStatus post={post} score={result.score} guestPost={guestPost} onSignIn={onSignIn} />
+      <StartButton onClick={onAgain} disabled={locked}>
+        Deal again
+        <span aria-hidden title="Enter" className="ml-2 font-mono text-ink/50 max-sm:hidden">
+          ↵
+        </span>
+      </StartButton>
       <div className="mt-3">
         <TextButton onClick={onLeaderboard}>Leaderboard</TextButton>
       </div>

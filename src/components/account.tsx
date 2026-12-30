@@ -6,6 +6,10 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 // session cover the whole site, so every game shares the same sign-in.
 
 export type Player = { name: string };
+/** The name this browser posts scores under without an account. */
+export type Guest = { name: string };
+export type AuthMode = "login" | "signup";
+
 /** fetch + JSON, with errors as values. */
 export async function call<T>(
   url: string,
@@ -22,23 +26,33 @@ export async function call<T>(
 }
 
 export const auth = {
-  me: () => call<{ player: Player | null }>("/api/auth/me"),
-  signIn: (mode: "login" | "signup", name: string, password: string) =>
-    call<{ player: Player }>(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify({ name, password }) }),
+  me: () => call<{ player: Player | null; guest: Guest | null }>("/api/auth/me"),
+  signIn: (mode: AuthMode, name: string, password: string, claimGuest: boolean) =>
+    call<{ player: Player; claimed: boolean }>(`/api/auth/${mode}`, {
+      method: "POST",
+      body: JSON.stringify({ name, password, claimGuest }),
+    }),
   signOut: () => call<{ player: null }>("/api/auth/logout", { method: "POST" }),
+  startGuest: (name: string) => call<{ guest: Guest }>("/api/auth/guest", { method: "POST", body: JSON.stringify({ name }) }),
+  endGuest: () => call<{ guest: null }>("/api/auth/guest", { method: "DELETE" }),
 };
 
-/** The signed-in player (null when signed out, undefined while checking). */
-export function usePlayer() {
+/** The signed-in player (null when signed out, undefined while checking), and this browser's guest name. */
+export function useAccount() {
   const [player, setPlayer] = useState<Player | null | undefined>(undefined);
+  const [guest, setGuest] = useState<Guest | null>(null);
   useEffect(() => {
     let live = true;
-    auth.me().then((r) => live && setPlayer(r.ok ? r.data.player : null));
+    auth.me().then((r) => {
+      if (!live) return;
+      setPlayer(r.ok ? r.data.player : null);
+      setGuest(r.ok ? r.data.guest : null);
+    });
     return () => {
       live = false;
     };
   }, []);
-  return [player, setPlayer] as const;
+  return { player, setPlayer, guest, setGuest };
 }
 
 /** A centred modal on the felt; Esc or a click on the backdrop closes it. */
@@ -91,23 +105,43 @@ export function Modal({
   );
 }
 
-/** Sign in, or claim a new name. */
-export function AuthForm({ onDone, intro }: { onDone: (p: Player) => void; intro?: ReactNode }) {
-  const [mode, setMode] = useState<"login" | "signup">("login");
+/**
+ * Sign up for a new name, or sign in. Opens on sign up unless told otherwise. If this
+ * browser has guest scores, offers to move them to the account.
+ */
+export function AuthForm({
+  onDone,
+  guest,
+  onGuest,
+  intro,
+  initialMode = "signup",
+}: {
+  onDone: (p: Player) => void;
+  guest: Guest | null;
+  onGuest: (g: Guest | null) => void;
+  intro?: ReactNode;
+  initialMode?: AuthMode;
+}) {
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Until they choose: a new account most likely belongs to the guest, but an existing one
+  // may be someone else's, on a shared computer.
+  const [claimChoice, setClaimChoice] = useState<boolean | null>(null);
+  const claim = !!guest && (claimChoice ?? mode === "signup");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     setError(null);
-    const r = await auth.signIn(mode, name, password);
+    const r = await auth.signIn(mode, name, password, claim);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setPassword("");
+    if (r.data.claimed) onGuest(null);
     onDone(r.data.player);
   };
 
@@ -161,6 +195,19 @@ export function AuthForm({ onDone, intro }: { onDone: (p: Player) => void; intro
           placeholder={mode === "signup" ? "At least 8 characters" : ""}
         />
       </label>
+      {guest && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2 text-ivory/80">
+          <input
+            type="checkbox"
+            checked={claim}
+            onChange={(e) => setClaimChoice(e.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-highlight"
+          />
+          <span>
+            Bring over the guest scores from <span className="font-mono text-ivory">{guest.name}</span>
+          </span>
+        </label>
+      )}
       {mode === "signup" && (
         <p className="mt-3 text-xs leading-relaxed text-ivory/55">
           Your name shows on the leaderboard. There&apos;s no email and no password reset, so keep your password

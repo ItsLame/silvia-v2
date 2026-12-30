@@ -6,7 +6,7 @@ import { db } from "@/lib/server/db";
 const COOKIE = "session";
 const DAYS = 30;
 
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export type Player = { id: number; name: string };
 
