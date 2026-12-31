@@ -3,6 +3,7 @@ import { clientIp, fail, json, readJson, sameOrigin } from "@/lib/server/http";
 import { nameProblem, normalizeName } from "@/lib/auth/names";
 import { PASSWORD_MAX, PASSWORD_MIN, hashPassword } from "@/lib/auth/password";
 import { allow } from "@/lib/server/rate-limit";
+import { claimGuest } from "@/lib/auth/guest";
 import { startSession } from "@/lib/auth/session";
 
 // Claim a name with a password. Names are unique; only this password signs in as it.
@@ -33,5 +34,6 @@ export async function POST(request: Request) {
   if (!rows[0]) return fail("That name is taken.", 409); // lost a race for it
 
   await startSession(Number(rows[0].id));
-  return json({ player: { name } }, 201);
+  const claimed = body?.claimGuest === true && (await claimGuest(Number(rows[0].id)));
+  return json({ player: { name }, claimed }, 201);
 }

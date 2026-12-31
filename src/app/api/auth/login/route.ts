@@ -3,6 +3,7 @@ import { clientIp, fail, json, readJson, sameOrigin } from "@/lib/server/http";
 import { normalizeName } from "@/lib/auth/names";
 import { PASSWORD_MAX, dummyHash, verifyPassword } from "@/lib/auth/password";
 import { allow } from "@/lib/server/rate-limit";
+import { claimGuest } from "@/lib/auth/guest";
 import { startSession } from "@/lib/auth/session";
 
 const WRONG = "Wrong name or password.";
@@ -29,5 +30,6 @@ export async function POST(request: Request) {
   if (!player || !ok) return fail(WRONG, 401);
 
   await startSession(Number(player.id));
-  return json({ player: { name } });
+  const claimed = body?.claimGuest === true && (await claimGuest(Number(player.id)));
+  return json({ player: { name }, claimed });
 }
