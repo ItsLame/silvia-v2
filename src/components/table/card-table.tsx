@@ -14,8 +14,9 @@ import {
 import { CardBack, CardFace } from "./card-faces";
 import { ASPECT, CARD_RADIUS, DEALT_W, DECK_STYLES, DECK_W, type DeckStyle, MINI_W, SIZE } from "./deck-styles";
 import { BOX_DROP, BOX_TEXT_COLOR, DeckBox, HEADLINE_IDS, OPEN_DELAY } from "./deck-box";
-import type { DeckData, DeckId } from "./types";
+import type { CardData, DeckData, DeckId } from "./types";
 import { useCardSounds } from "./use-card-sounds";
+import { WorkTrail } from "./work-trail";
 
 // Start: a deck box with the name on it. Click → it opens, the section cards slide out
 // and are laid out as decks; the name settles into the table.
@@ -255,6 +256,33 @@ export function CardTable({
 
   const open = state.phase === "dealt" && state.deck ? byId.get(state.deck)! : null;
 
+  // One card of the open deck, flying in face down and turning over.
+  const dealtCard = (deck: DeckData, card: CardData, i: number) => {
+    const style = DECK_STYLES[deck.id];
+    const delay = i * DEAL_STAGGER;
+    return (
+      <motion.div
+        key={card.id}
+        layoutId={card.id}
+        className={`relative perspective-[1200px] ${SIZE[style.shape].dealt}`}
+        style={{ borderRadius: CARD_RADIUS }}
+        initial={{ rotate: 0 }}
+        animate={{ rotate: REST_TILT[i % REST_TILT.length] }}
+        transition={{ layout: spring(delay), rotate: spring(delay) }}
+      >
+        <motion.div
+          className="relative h-full w-full transform-3d"
+          initial={{ rotateY: 0 }}
+          animate={{ rotateY: 180 }}
+          transition={{ delay: delay + LANDING, duration: FLIP, ease: [0.3, 0.7, 0.2, 1] }}
+        >
+          <CardBack style={style} label={`${deck.label} card`} />
+          <CardFace card={card} style={style} rank={rank(i)} index={i} revealDelay={delay + LANDING + FLIP} />
+        </motion.div>
+      </motion.div>
+    );
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
@@ -376,31 +404,16 @@ export function CardTable({
             // card sits in the middle), starting from the top when it doesn't.
             className="my-auto flex w-full max-w-[1120px] flex-wrap items-start justify-center gap-5 pt-10 sm:gap-9 sm:pt-14"
           >
-            {open?.cards.map((card, i) => {
-              const style = DECK_STYLES[open.id];
-              const delay = i * DEAL_STAGGER;
-              return (
-                <motion.div
-                  key={card.id}
-                  layoutId={card.id}
-                  className={`relative perspective-[1200px] ${SIZE[style.shape].dealt}`}
-                  style={{ borderRadius: CARD_RADIUS }}
-                  initial={{ rotate: 0 }}
-                  animate={{ rotate: REST_TILT[i % REST_TILT.length] }}
-                  transition={{ layout: spring(delay), rotate: spring(delay) }}
-                >
-                  <motion.div
-                    className="relative h-full w-full transform-3d"
-                    initial={{ rotateY: 0 }}
-                    animate={{ rotateY: 180 }}
-                    transition={{ delay: delay + LANDING, duration: FLIP, ease: [0.3, 0.7, 0.2, 1] }}
-                  >
-                    <CardBack style={style} label={`${open.label} card`} />
-                    <CardFace card={card} style={style} rank={rank(i)} index={i} revealDelay={delay + LANDING + FLIP} />
-                  </motion.div>
-                </motion.div>
-              );
-            })}
+            {open &&
+              (open.id === "work" ? (
+                <WorkTrail
+                  cards={open.cards}
+                  landsAt={(i) => i * DEAL_STAGGER + LANDING}
+                  renderCard={(card, i) => dealtCard(open, card, i)}
+                />
+              ) : (
+                open.cards.map((card, i) => dealtCard(open, card, i))
+              ))}
           </section>
         </main>
         <div ref={holdRef} className="pointer-events-none absolute left-0 top-0 w-px" aria-hidden />

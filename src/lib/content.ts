@@ -1,6 +1,6 @@
 // The single door between markdown and the frontend. Components import from here,
 // never from "#content" directly, so drafts/sorting rules live in one place.
-import { posts, projects, profile } from "#content";
+import { posts, projects, profile, work } from "#content";
 
 const isProd = process.env.NODE_ENV === "production";
 const visible = <T extends { draft: boolean }>(items: T[]) =>
@@ -15,6 +15,9 @@ export const getProfile = () => profile;
 export const getProjects = () => visible(projects).sort(byOrderThenDate);
 export const getFeaturedProjects = () => getProjects().filter((p) => p.featured);
 export const getProject = (slug: string) => getProjects().find((p) => p.slug === slug);
+
+// Newest first by start month ("YYYY-MM" sorts as text).
+export const getWork = () => visible(work).sort((a, b) => b.start.localeCompare(a.start));
 
 export const getPosts = () => visible(posts).sort(byDateDesc);
 export const getPost = (slug: string) => getPosts().find((p) => p.slug === slug);

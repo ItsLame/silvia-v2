@@ -12,6 +12,7 @@ All content lives in `content/` and is validated against schemas in `velite.conf
 | --- | --- | --- |
 | `content/projects/*.mdx` | Portfolio projects | title, description, date, featured, tags, thumbnail, links (repo/demo/video/design/paper) |
 | `content/posts/*.mdx` | Blog posts | title, date, tags, cover, auto TOC |
+| `content/work/*.mdx` | Work experience | role, company, logo, type, location, start/end (`YYYY-MM`, no end = current), description |
 | `content/profile/index.mdx` | Singleton about/profile | name, headline, socials, avatar |
 
 Set `draft: true` to hide an entry in production. Bad frontmatter fails the build.
