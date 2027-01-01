@@ -1,4 +1,4 @@
-import type { CardData, DeckData } from "@/components/table/types";
+import { type CardData, type DeckData, LINK_KINDS } from "@/components/table/types";
 import { getProfile, getProjects, getWork } from "./content";
 import { GAMES } from "./games";
 
@@ -44,6 +44,10 @@ export function getDecks(): DeckData[] {
         title: p.title,
         description: p.description,
         tags: p.tags,
+        links: LINK_KINDS.flatMap((kind) => {
+          const url = p.links[kind];
+          return url ? [{ kind, url }] : [];
+        }),
       })),
     },
     {

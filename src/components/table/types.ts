@@ -1,8 +1,12 @@
 export type DeckId = "about" | "work" | "projects" | "contact" | "games";
 
+// A project's links, in the order its tabs show them: what there is to see first, code last.
+export const LINK_KINDS = ["demo", "video", "design", "paper", "repo"] as const;
+export type ProjectLink = { kind: (typeof LINK_KINDS)[number]; url: string };
+
 export type CardData =
   | { kind: "placeholder"; id: string; title: string }
-  | { kind: "project"; id: string; title: string; description: string; tags: string[] }
+  | { kind: "project"; id: string; title: string; description: string; tags: string[]; links: ProjectLink[] }
   | {
       kind: "work";
       id: string;

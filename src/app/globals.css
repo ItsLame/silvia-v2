@@ -49,6 +49,25 @@ button:enabled:focus-visible > .deck-box {
   --deck-glow: rgb(250 204 21 / 0.35);
 }
 
+/* Link tabs under a dealt project card (LinkTabs in card-faces.tsx). Hidden until the
+   card has turned over, since a card seen edge-on wouldn't cover them; then they slide
+   out from behind it, and back in just before the card is gathered (TUCK in card-table). */
+.link-tabs {
+  animation: link-tabs-out 0.32s cubic-bezier(0.3, 1.3, 0.5, 1) var(--reveal, 0s) both;
+}
+.link-tabs[data-tucked] {
+  animation: link-tabs-in 0.14s ease-in both;
+}
+@keyframes link-tabs-out {
+  from { transform: translateY(-100%); visibility: hidden; }
+}
+@keyframes link-tabs-in {
+  to { transform: translateY(-100%); visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .link-tabs { animation-duration: 1ms; }
+}
+
 /* Keep room for the scrollbar so nothing shifts sideways when dealt cards make the
    page scroll. */
 html {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { WordfallLogo } from "../games/wordfall/logo";
 import type { DeckStyle } from "./deck-styles";
-import type { CardData } from "./types";
+import type { CardData, ProjectLink } from "./types";
 
 const face = "absolute inset-0 rounded-[10px] backface-hidden";
 
@@ -240,6 +240,25 @@ const ICON_PATHS: Record<string, ReactNode> = {
       <path d="M11 13l9-9M15 4h5v5" />
     </>
   ),
+  video: <path d="M7 4v16l13-8z" />,
+  demo: (
+    <>
+      <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0-18 0M3.6 9h16.8M3.6 15h16.8" />
+      <path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18" />
+    </>
+  ),
+  design: (
+    <>
+      <path d="M12 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" />
+      <path d="M6 6a3 3 0 0 1 3-3h6a3 3 0 0 1 0 6H9a3 3 0 0 1-3-3zM9 9a3 3 0 0 0 0 6h3M9 15a3 3 0 1 0 3 3V3" />
+    </>
+  ),
+  paper: (
+    <>
+      <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM9 13h6M9 17h6" />
+    </>
+  ),
 };
 
 function Icon({ name, className = "size-4 text-v1-red sm:size-5" }: { name: string; className?: string }) {
@@ -278,6 +297,67 @@ function ContactLink({ href, icon, label, text }: { href: string; icon: string; 
         <Icon name="external" className="size-3 text-v1-ink/40 group-hover/link:text-v1-red sm:size-4" />
       </a>
     </li>
+  );
+}
+
+// --- Project links: tabs tucked under the card -------------------------------------
+const LINK_TABS: Record<ProjectLink["kind"], { icon: string; text: string; action: string }> = {
+  demo: { icon: "demo", text: "Site", action: "Visit site" },
+  video: { icon: "video", text: "Video", action: "Watch video" },
+  design: { icon: "design", text: "Design", action: "View design" },
+  paper: { icon: "paper", text: "Paper", action: "Read paper" },
+  repo: { icon: "github", text: "Code", action: "View code" },
+};
+
+/**
+ * Paper tabs sticking out from under a dealt project card, one per link. They are not
+ * part of the card's face: render this before the card, inside the box the card fills,
+ * so the card covers their top edge and whatever the face shows stays untouched. Red =
+ * something to look at, cream = code. Motion is .link-tabs in globals.css; the visible
+ * height (30px, 38px from `sm`) is what the spread's row gap in card-table leaves room for.
+ */
+export function LinkTabs({
+  card,
+  revealDelay,
+  tucked,
+}: {
+  card: CardData;
+  /** Seconds until the card has turned face up; the tabs slide out then. */
+  revealDelay: number;
+  /** Slide back under the card (it's about to be gathered). */
+  tucked: boolean;
+}) {
+  if (card.kind !== "project" || card.links.length === 0) return null;
+  // Two labelled tabs fit across a card; with more, they're icons only.
+  const iconsOnly = card.links.length > 2;
+  return (
+    <ul
+      data-tucked={tucked || undefined}
+      className="link-tabs isolate absolute left-2 top-full -mt-3 flex gap-1 sm:left-[18px] sm:gap-1.5"
+      style={{ "--reveal": `${revealDelay}s` } as CSSProperties}
+    >
+      {card.links.map(({ kind, url }) => {
+        const { icon, text, action } = LINK_TABS[kind];
+        return (
+          <li key={kind}>
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${card.title}: ${action} (opens in a new tab)`}
+              // Hover and focus: the decks' yellow outline and glow. The ::after makes the
+              // tab easier to hit with a thumb.
+              className={`relative flex h-[42px] items-end gap-1 rounded-b-lg px-1.5 pb-2 text-xs/4 font-semibold shadow-[0_2px_6px_rgba(0,0,0,.35)] outline-2 outline-offset-2 outline-transparent transition-[translate,outline-color,box-shadow] duration-200 after:absolute after:inset-x-0 after:top-full after:h-2.5 hover:z-10 hover:translate-y-1 hover:shadow-[0_2px_6px_rgba(0,0,0,.35),0_0_22px_rgba(250,204,21,.35)] hover:outline-highlight focus-visible:z-10 focus-visible:translate-y-1 focus-visible:shadow-[0_2px_6px_rgba(0,0,0,.35),0_0_22px_rgba(250,204,21,.35)] focus-visible:outline-highlight motion-reduce:translate-none sm:h-[50px] sm:gap-1.5 sm:px-3.5 sm:pb-2.5 sm:text-sm/4 sm:after:hidden ${
+                kind === "repo" ? "bg-[#e3d8bf] text-ink" : "bg-suit-red text-white"
+              }`}
+            >
+              <Icon name={icon} className="size-4" />
+              {!iconsOnly && text}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
