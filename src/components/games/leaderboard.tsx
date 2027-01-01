@@ -191,9 +191,9 @@ export function Leaderboard({
           </div>
         ) : (
           <div className="flex items-center justify-between gap-3">
-            <span>
+            <div>
               {guest ? (
-                <>
+                <p>
                   Playing as guest <span className="font-mono text-ivory">{guest.name}</span>
                   {yourBest}.{" "}
                   <button
@@ -205,20 +205,22 @@ export function Leaderboard({
                     className="cursor-pointer underline underline-offset-4 hover:text-highlight"
                   >
                     Not you?
-                  </button>{" "}
-                </>
+                  </button>
+                </p>
               ) : (
-                "Post as a guest after a game, or sign up to keep your name. "
+                <p>Post as a guest after a game, or sign up to keep your name.</p>
               )}
-              Have an account?{" "}
-              <button
-                type="button"
-                onClick={() => setAuthMode("login")}
-                className="cursor-pointer underline underline-offset-4 hover:text-highlight"
-              >
-                Sign in
-              </button>
-            </span>
+              <p className="mt-1.5">
+                Have an account?{" "}
+                <button
+                  type="button"
+                  onClick={() => setAuthMode("login")}
+                  className="cursor-pointer underline underline-offset-4 hover:text-highlight"
+                >
+                  Sign in
+                </button>
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setAuthMode("signup")}
