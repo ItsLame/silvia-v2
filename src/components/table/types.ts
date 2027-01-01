@@ -12,10 +12,10 @@ export type CardData =
       id: string;
       role: string;
       company: string;
-      dates: string;
       description: string;
-      meta: string; // employment type and location
-      start: string; // "May 2025", printed on the trail
+      // "Jun 2024" and "May 2025" (or "Present"): printed on the trail, not on the card.
+      start: string;
+      end: string;
       current: boolean;
       logo?: { src: string; width: number; height: number };
       logoFill: boolean; // the logo is drawn to the edge of the marker, without added margin

@@ -75,15 +75,16 @@ export function WorkTrail({
                   </span>
                 )}
               </motion.span>
-              {/* Felt-coloured patch so the line doesn't run through the text. */}
+              {/* When: the card itself doesn't say. On a felt-coloured patch so the line
+                  doesn't run through the text. */}
               <motion.span
-                aria-hidden
-                className="relative mt-2 whitespace-nowrap rounded bg-felt px-1.5 py-0.5 font-mono text-[11px] text-ivory/75 sm:text-xs"
+                className="relative mt-2 whitespace-nowrap rounded bg-felt px-1 text-center sm:px-1.5 py-0.5 font-mono text-[11px] text-ivory/75 sm:text-xs"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: landsAt(i) + 0.1, duration: 0.25 }}
               >
-                {card.start}
+                {card.start} –<br />
+                {card.end}
               </motion.span>
             </div>
             <div className={`col-start-2 row-start-1 ${right ? "sm:col-start-3" : "sm:col-start-1"}`}>
