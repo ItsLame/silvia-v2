@@ -102,7 +102,7 @@ type PostState =
 type Finished = { final: Record<string, number> & { score: number }; run: Promise<string | null> | null; startedAt: number; expired?: boolean };
 // The server takes a score for 3 hours after its game starts (see the scores route).
 const POSTABLE_MS = 3 * 60 * 60 * 1000;
-// Enter also submits words, so for a moment after a game ends it can't start the next one.
+// For a moment after a game ends, a stray click or tap can't start the next one.
 const RESTART_LOCK_MS = 1000;
 type Best = { score: number; level: number; wpm: number };
 const BEST_KEY = "wordfall:best";
@@ -173,7 +173,6 @@ export function Wordfall() {
   }, [player]);
   const runRef = useRef<Promise<string | null> | null>(null);
   const startedAtRef = useRef(0);
-  const overAtRef = useRef(0);
   // The best game played signed out. It outlives a restart, so signing in can still post it.
   const unpostedRef = useRef<Finished | null>(null);
   const [post, setPost] = useState<PostState>({ kind: "idle" });
@@ -306,7 +305,6 @@ export function Wordfall() {
             setResult({ result: r, ...recordBest(r) });
             setTyped("");
             setPhase("over");
-            overAtRef.current = performance.now();
             const game: Finished = {
               final: {
                 score: r.score,
@@ -430,10 +428,11 @@ export function Wordfall() {
       const inInput = ev.target === inputRef.current;
       const onButton = ev.target instanceof HTMLElement && ev.target.closest("button, a");
       if (!roomOk.current) return; // the "make room" notice is up
-      if (p === "title" || p === "over") {
+      // Only the button deals again: Enter on the score screen is for posting the score.
+      if (p === "over") return;
+      if (p === "title") {
         if (ev.key === "Enter" && !onButton) {
           ev.preventDefault();
-          if (p === "over" && (ev.repeat || performance.now() - overAtRef.current < RESTART_LOCK_MS)) return;
           start();
         }
         return;
@@ -1076,8 +1075,7 @@ function GuestOffer({
             e.preventDefault();
             if (busy) return;
             setBusy(true);
-            setError(null);
-            setError(await onPost(name));
+            setError(await onPost(name)); // the old error stays up until then, so nothing flickers
             setBusy(false);
           }}
         >
@@ -1101,10 +1099,13 @@ function GuestOffer({
           <TextButton onClick={onSignIn}>or sign up</TextButton>
         </form>
       )}
-      {message && (
-        <p role="alert" className="text-red-300">
+      {/* The name rules hold the error's place, so an error doesn't push the buttons below down. */}
+      {message ? (
+        <p role="alert" className="text-xs text-red-300">
           {message}
         </p>
+      ) : (
+        !guest && <p className="text-xs text-ivory/50">3–16 letters, numbers, - or _</p>
       )}
     </div>
   );
@@ -1211,13 +1212,11 @@ function GameOver({
         <p className="mt-3 text-xs text-ivory/50">{(rank.next - result.score).toLocaleString()} more for the next rank</p>
       )}
       <PostStatus post={post} score={result.score} guestPost={guestPost} onSignIn={onSignIn} />
-      <StartButton onClick={onAgain} disabled={locked}>
-        Deal again
-        <span aria-hidden title="Enter" className="ml-2 font-mono text-ink/50 max-sm:hidden">
-          ↵
-        </span>
-      </StartButton>
-      <div className="mt-3">
+      {/* Side by side, so both fit on the board without scrolling. */}
+      <div className="mt-5 flex items-center justify-center gap-5 *:mt-0">
+        <StartButton onClick={onAgain} disabled={locked}>
+          Deal again
+        </StartButton>
         <TextButton onClick={onLeaderboard}>Leaderboard</TextButton>
       </div>
     </Overlay>
