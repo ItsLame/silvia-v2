@@ -1,4 +1,4 @@
-import type { CardData, DeckData } from "@/components/table/types";
+import { type CardData, type DeckData, LINK_KINDS } from "@/components/table/types";
 import { getProfile, getProjects, getWork } from "./content";
 import { GAMES } from "./games";
 
@@ -26,10 +26,9 @@ export function getDecks(): DeckData[] {
         id: `work-${w.slug}`,
         role: w.role,
         company: w.company,
-        dates: `${monthLabel(w.start)} – ${w.end ? monthLabel(w.end) : "Present"}`,
         description: w.description,
-        meta: [w.type, w.location].filter(Boolean).join(" · "),
         start: monthLabel(w.start),
+        end: w.end ? monthLabel(w.end) : "Present",
         current: !w.end,
         logo: w.logo && { src: w.logo.src, width: w.logo.width, height: w.logo.height },
         logoFill: w.logoFill,
@@ -44,6 +43,10 @@ export function getDecks(): DeckData[] {
         title: p.title,
         description: p.description,
         tags: p.tags,
+        links: LINK_KINDS.flatMap((kind) => {
+          const url = p.links[kind];
+          return url ? [{ kind, url }] : [];
+        }),
       })),
     },
     {

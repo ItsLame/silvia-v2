@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { CardBack, CardFace } from "./card-faces";
+import { CardBack, CardFace, LinkTabs } from "./card-faces";
 import { ASPECT, CARD_RADIUS, DEALT_W, DECK_STYLES, DECK_W, type DeckStyle, MINI_W, SIZE } from "./deck-styles";
 import { BOX_DROP, BOX_TEXT_COLOR, DeckBox, HEADLINE_IDS, OPEN_DELAY } from "./deck-box";
 import type { CardData, DeckData, DeckId } from "./types";
@@ -32,12 +32,14 @@ const TOSS = 0.5;
 const DEAL_STAGGER = 0.09;
 const LANDING = 0.4; // roughly when a dealt card settles after it starts flying
 const FLIP = 0.45;
+const TUCK = 0.14; // link tabs slide back under their cards before these are gathered
 const COLLECT_STAGGER = 0.04;
 const COLLECT = 0.55;
 
 const spring = (delay = 0) => ({ type: "spring", stiffness: 240, damping: 28, mass: 0.9, delay }) as const;
 // Deterministic "tossed onto the table" tilt; random values would break prerendering.
 const REST_TILT = [-2.5, 1.8, -1.2, 2.4, -1.8, 1.1, -2.1, 1.5];
+const hasLinks = (card: CardData) => card.kind === "project" && card.links.length > 0;
 const rank = (i: number) => (i === 0 ? "A" : String(i + 1));
 
 // Headline debossed (pressed into) the felt: letters sit darker than the cloth, with
@@ -114,6 +116,7 @@ export function CardTable({
     initialDeck ? { deck: initialDeck, phase: "dealt" } : { deck: null, phase: "idle" },
   );
   const stateRef = useRef(state);
+  const [tucking, setTucking] = useState(false);
   const timers = useRef<number[]>([]);
   const spreadRef = useRef<HTMLElement>(null);
   const holdRef = useRef<HTMLDivElement>(null);
@@ -207,10 +210,24 @@ export function CardTable({
   const collect = (then?: () => void) => {
     const { deck, phase } = stateRef.current;
     if (phase !== "dealt" || !deck) return;
-    const count = byId.get(deck)!.cards.length;
-    set({ deck, phase: "collecting" });
-    for (let i = 0; i < count; i++) play("take", i * COLLECT_STAGGER, 0.45);
-    after(count * COLLECT_STAGGER + COLLECT, () => {
+    const { cards } = byId.get(deck)!;
+    const count = cards.length;
+    // The dealt cards unmount as soon as they start flying back, so link tabs have to
+    // be tucked away first. The ref already says "collecting", which ignores further
+    // clicks; what's on screen stays dealt until the tabs are in.
+    const tuck =
+      cards.some(hasLinks) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? TUCK : 0;
+    const gather = () => {
+      setTucking(false);
+      set({ deck, phase: "collecting" });
+    };
+    if (tuck) {
+      stateRef.current = { deck, phase: "collecting" };
+      setTucking(true);
+      after(tuck, gather);
+    } else gather();
+    for (let i = 0; i < count; i++) play("take", tuck + i * COLLECT_STAGGER, 0.45);
+    after(tuck + count * COLLECT_STAGGER + COLLECT, () => {
       set({ deck: null, phase: "idle" });
       if (then) return then();
       // Phones: nothing is left down the page once the cards are back, so return to
@@ -270,6 +287,7 @@ export function CardTable({
         animate={{ rotate: REST_TILT[i % REST_TILT.length] }}
         transition={{ layout: spring(delay), rotate: spring(delay) }}
       >
+        <LinkTabs card={card} revealDelay={delay + LANDING + FLIP} tucked={tucking} />
         <motion.div
           className="relative h-full w-full transform-3d"
           initial={{ rotateY: 0 }}
@@ -402,7 +420,10 @@ export function CardTable({
             aria-label={open ? `${open.label} cards` : undefined}
             // Centred in the space left on the first screen when it fits (a single
             // card sits in the middle), starting from the top when it doesn't.
-            className="my-auto flex w-full max-w-[1120px] flex-wrap items-start justify-center gap-5 pt-10 sm:gap-9 sm:pt-14"
+            // Decks with link tabs get rows further apart, by the height of a tab.
+            className={`my-auto flex w-full max-w-[1120px] flex-wrap items-start justify-center gap-x-5 pt-10 sm:gap-x-9 sm:pt-14 ${
+              open?.cards.some(hasLinks) ? "gap-y-[50px] pb-[30px] sm:gap-y-[74px] sm:pb-[38px]" : "gap-y-5 sm:gap-y-9"
+            }`}
           >
             {open &&
               (open.id === "work" ? (
